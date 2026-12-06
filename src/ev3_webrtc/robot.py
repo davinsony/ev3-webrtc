@@ -22,15 +22,16 @@ al segundo. Si interrumpes una celda (■) los motores siguen: ejecuta `r.parar(
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 import time
 from collections.abc import Coroutine
 from typing import Any
 
 from .piloto import Piloto
-from .senalizacion import BROKERS_PUBLICOS, codigo_valido, leer_enlace
+from .senalizacion import BROKERS_PUBLICOS, codigo_valido, leer_enlace, leer_turn
+from .turn import STUN_POR_DEFECTO, pedir_servidores_ice
 
-SERVIDORES_ICE = [{"urls": "stun:stun.l.google.com:19302"}]
 PUERTOS_SENSOR = ("1", "2", "3", "4")
 PUERTOS_MOTOR = ("A", "B", "C", "D")
 PUERTOS = PUERTOS_SENSOR + PUERTOS_MOTOR
@@ -64,8 +65,18 @@ class Robot:
     """Controla un EV3 (real o simulado) por una sala WebRTC. Ver el módulo para el uso."""
 
     def __init__(self, sala: str, broker: str | None = None, servidores_ice: list[dict] | None = None,
-                 timeout: float = 30.0):
+                 timeout: float = 30.0, turn: str | None = None):
+        """`sala`: el código (o el enlace de «Pilotear»). `turn`: dirección del servicio de credenciales TURN (hace falta en redes
+        que bloquean WebRTC directo, como la de la universidad; también la toma de la variable EV3_TURN o del enlace)."""
         codigo, broker_enlace = leer_enlace(sala)
+        turn = turn or leer_turn(sala) or os.environ.get("EV3_TURN")
+        if servidores_ice is None:
+            servidores_ice = list(STUN_POR_DEFECTO)
+            if turn:
+                try:
+                    servidores_ice += pedir_servidores_ice(turn)
+                except ConnectionError as exc:
+                    raise ErrorRobot(str(exc)) from None
         if not codigo_valido(codigo):
             raise ErrorRobot(f"«{sala}» no es un código de sala válido (son 6 letras y números, como ABC234).")
         self.sala = codigo
@@ -74,8 +85,7 @@ class Robot:
         self._bucle = asyncio.new_event_loop()
         self._hilo = threading.Thread(target=self._correr, daemon=True, name="ev3-webrtc")
         self._hilo.start()
-        self._piloto = Piloto(broker or broker_enlace or BROKERS_PUBLICOS[0],
-                              servidores_ice if servidores_ice is not None else SERVIDORES_ICE)
+        self._piloto = Piloto(broker or broker_enlace or BROKERS_PUBLICOS[0], servidores_ice)
         try:
             self._ejecutar(self._piloto.entrar(codigo), 15)
             self._esperar_robot(timeout)

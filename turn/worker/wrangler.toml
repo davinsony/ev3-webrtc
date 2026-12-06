@@ -1,0 +1,19 @@
+name = "ev3-turn"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+# Páginas autorizadas (navegador). Los notebooks y Webots no mandan Origin y pasan igual; para limitarlos usa CLAVE_AULA.
+ORIGENES_PERMITIDOS = "http://localhost:5173,http://127.0.0.1:4173"
+TTL_S = "14400"
+
+# Secretos (no van aquí):  npx wrangler secret put TURN_KEY_ID   y   npx wrangler secret put TURN_KEY_TOKEN
+# Opcional:                npx wrangler secret put CLAVE_AULA
+
+# Límite por IP (Rate Limiting de Workers). Revisa la sintaxis vigente en la documentación de Cloudflare antes de activarlo:
+# [[ratelimits]]
+# name = "LIMITE"
+# namespace_id = "1001"
+#   [ratelimits.simple]
+#   limit = 20
+#   period = 60

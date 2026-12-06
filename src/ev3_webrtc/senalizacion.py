@@ -55,6 +55,12 @@ def leer_enlace(texto: str, broker: str | None = None) -> tuple[str, str | None]
     return normalizar_codigo(piloto.group(1) if piloto else t), broker or (unquote(b.group(1)) if b else None)
 
 
+def leer_turn(texto: str) -> str | None:
+    """El servicio de credenciales TURN del enlace («…&turn=https%3A%2F%2F…»), si lo trae."""
+    m = re.search(r"turn=([^&\s]+)", texto)
+    return unquote(m.group(1)) if m else None
+
+
 def separar_broker(broker: str) -> tuple[str, str | None, str | None]:
     """(url sin credenciales, usuario, clave)."""
     p = urlsplit(broker)
