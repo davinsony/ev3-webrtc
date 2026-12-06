@@ -1,0 +1,29 @@
+[
+  {
+    "codigo": "ABC234",
+    "tema": "ev3web/v1/cfdc4848df1718e6cfc269f9",
+    "clave": "c618027b4f3ec2601e11ddba0aaa2ad4d75546612f16404b2478e89d477d7e10",
+    "sobre": {
+      "de": "AAAA",
+      "msg": {
+        "tipo": "hola",
+        "rol": "piloto"
+      }
+    },
+    "mensaje": "AAECAwQFBgcICQoLtroqytIl/5fXtD4MiTZE2f/K83RjUgemdiLfykbq+0VxV0lJXibVvbpuhD805+tBZiAw/RMXYM8cbLUVMTaUgUvg"
+  },
+  {
+    "codigo": "Z9X7KM",
+    "tema": "ev3web/v1/1cf1dff21e333c21b3b8a550",
+    "clave": "75ed3964d78c163e82a08bcb26c7ddd441d98e8547be4bba37c0f2a29805d612",
+    "sobre": {
+      "de": "BBBB",
+      "para": "AAAA",
+      "msg": {
+        "tipo": "oferta",
+        "sdp": "v=0\r\nñ"
+      }
+    },
+    "mensaje": "/+7dzLuqmYh3ZlVEcNkQ1QI2tECJWHzvl7NtWdYlCTbfYqd6yMnYo0MZ/qWigrhV7gVWIYWVdwAJs6cqjkrEWb/olnyRfvFUUPhAgnpomJYDkpykC7HNTy0LSI0jA6ts8Q=="
+  }
+]
