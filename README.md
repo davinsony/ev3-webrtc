@@ -22,7 +22,9 @@ r = Robot("ABC234")          # sala del EV3 real (página de EV3 Web) o del simu
 r.leer("ultrasonic"); r.mover("motor_grande", 50); r.parar()
 ```
 
-Pendiente: TURN (coturn y/o servicio administrado + endpoint de credenciales) y publicar el repositorio para `pip install`.
+Pendiente: TURN (coturn y/o servicio administrado + endpoint de credenciales) y probar Colab de extremo a extremo.
+
+Instalar: `pip install git+https://github.com/davinsony/ev3-webrtc.git`
 
 ## Pruebas
 
