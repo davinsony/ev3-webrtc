@@ -13,7 +13,16 @@ Anfitrión (robot real o Webots) ──MQTT cifrado (encuentro)── Piloto (p�
 - `ev3_webrtc.piloto`: entra a una sala, recibe el estado y envía órdenes.
 - `protocolo/`: vectores de cifrado generados con WebCrypto (`generar_vectores.mjs`); las pruebas de Python los verifican.
 
-Pendiente: TURN (coturn y/o servicio administrado + endpoint de credenciales), fachada `Robot` para Colab.
+- `ev3_webrtc.robot`: `Robot("ABC234")`, la misma API por tipo del Puente EV3 (`leer`, `mover`, `mover_grados`, `parar`, pantalla, tono, led…)
+  pero entrando a una sala; es lo que se usa en Colab (`ejemplos/colab.ipynb`). Velocidad solo en %; sin `calibrar()` ni `sonido()` de archivos.
+
+```python
+from ev3_webrtc import Robot
+r = Robot("ABC234")          # sala del EV3 real (página de EV3 Web) o del simulado en Webots
+r.leer("ultrasonic"); r.mover("motor_grande", 50); r.parar()
+```
+
+Pendiente: TURN (coturn y/o servicio administrado + endpoint de credenciales) y publicar el repositorio para `pip install`.
 
 ## Pruebas
 
