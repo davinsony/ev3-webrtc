@@ -236,8 +236,10 @@ class Senalizacion:
         try:
             todo = base64.b64decode(datos)
             sobre = json.loads(self._aes.decrypt(todo[:12], todo[12:], None))
-        except Exception:  # noqa: BLE001 - mensaje de otra sala o alterado
+        except Exception as exc:  # noqa: BLE001 - mensaje de otra sala o alterado
+            log.debug("Mensaje descartado (%s)", type(exc).__name__)
             return
+        log.debug("Mensaje %s de %s", sobre.get("msg", {}).get("tipo"), sobre.get("de"))
         if sobre.get("de") == self.id or (sobre.get("para") and sobre["para"] != self.id):
             return
         if self.al_mensaje:
