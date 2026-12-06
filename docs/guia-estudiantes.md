@@ -32,6 +32,16 @@ pilotarlo: desde la página de EV3 Web (pestaña *Remoto*), o desde Python con `
   **Encender video** (barra sobre el video). Al irse el piloto vuelve a quedar apagado. Los pasajeros ven el video cuando el piloto lo enciende,
   pero no pueden encenderlo.
 
+## Si el robot ya tiene piloto
+Verás «El robot ya tiene otro piloto conectado (sin dar órdenes hace N s)». Si quien lo tiene se fue sin cerrar (una pestaña olvidada), pulsa
+**Tomar el control** en la página (o `Robot("CODIGO", tomar_control=True)` en Python): el otro piloto verá «Otro piloto tomó el control».
+Si solo quieres mirar, entra como pasajero.
+
+## Varios robots en el mismo mundo de Webots
+Cada robot tiene **su propia sala y su propio código** (aparece en la pantalla de cada robot simulado). Para controlar dos robots abre dos
+conexiones: `a = Robot("CODIGO1")` y `b = Robot("CODIGO2")`, o dos pestañas de la página. La página y el MCP manejan un robot a la vez. Cómo
+poner varios robots en el mundo: README del proyecto de Webots, sección «Varios robots en el mismo mundo».
+
 ## Código en Colab
 ```python
 !pip install -q git+https://github.com/davinsony/ev3-webrtc.git

@@ -32,6 +32,7 @@ WATCHDOG_S = 1.0       # sin latidos: se paran los motores
 LIBERAR_S = 5.0        # sin latidos: se suelta al piloto (reconexiones que dejan pilotos zombis)
 TOPE_BUFER = 64 * 1024
 MAX_PASAJEROS = 8
+PROTEGER_TOMA_S = 30.0   # lo que se protege a un piloto que acaba de tomar el control mientras termina de conectarse
 CONECTAR_PASAJERO_S = 30.0   # lo que puede tardar un pasajero en abrir su canal (reunir candidatos con STUN o TURN toma varios segundos)
 MENSAJE_PASAJERO = "Eres pasajero: solo puedes ver."
 OPS = {"mover", "mover_varios", "mover_grados", "mover_tiempo", "parar", "reiniciar",
@@ -76,6 +77,7 @@ class Anfitrion:
         self._canal = None
         self._piloto: str | None = None
         self._ultimo_latido = 0.0
+        self._protegido_hasta = 0.0          # tras una toma de control, el piloto nuevo está protegido mientras negocia
         self._ultima_actividad = 0.0         # última orden (o conexión) del piloto actual
         self._detenido = False
         self._tareas: list[asyncio.Task] = []
@@ -161,7 +163,7 @@ class Anfitrion:
             await self._cerrar_par(f"Error al negociar la conexión: {exc}")
 
     async def _al_hola(self, de: str, tomar: bool = False) -> None:
-        if self._piloto and self._piloto != de and self.fase == "conectado":
+        if self._piloto and self._piloto != de and (self.fase == "conectado" or time.monotonic() < self._protegido_hasta):
             if not tomar:
                 inactivo = round(time.monotonic() - self._ultima_actividad)
                 await self._senal.enviar({"tipo": "ocupado", "inactivoS": inactivo}, de)
@@ -169,6 +171,7 @@ class Anfitrion:
             # El nuevo piloto pidió explícitamente el control (p. ej. una pestaña olvidada tiene el puesto).
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(self._senal.enviar({"tipo": "adios", "motivo": "reemplazado"}, self._piloto), 2)
+            self._protegido_hasta = time.monotonic() + PROTEGER_TOMA_S
         pc = self._pc
         if self._piloto == de and pc and pc.connectionState not in ("failed", "closed"):
             # El piloto repite el saludo mientras espera: no se reinicia, se reenvía la oferta.

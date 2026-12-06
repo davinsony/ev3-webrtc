@@ -26,6 +26,12 @@ Pendiente: TURN (coturn y/o servicio administrado + endpoint de credenciales) y 
 
 Pasajeros: `Robot("ABC234", pasajero=True)` entra solo a ver (hasta 8 por sala; `Robot.pasajeros` dice cuántos hay).
 
+Roles y video de la sala:
+- **Un piloto** manda órdenes; si otro intenta entrar recibe «ocupado» (con cuánto lleva quieto el actual). `Robot("ABC234", tomar_control=True)` o el botón **Tomar el control** de la página le quitan el puesto; el piloto anterior ve «Otro piloto tomó el control» y el nuevo queda protegido 30 s mientras conecta.
+- **Pasajeros** (hasta 8): solo ven. No quitan el puesto al piloto.
+- **Video**: la página del robot pide permiso de cámara al crear la sala pero **no transmite** hasta que el piloto pulsa «Encender video»; al irse el piloto vuelve a quedar apagado. Los pasajeros ven el video cuando el piloto lo enciende. (El anfitrión de Webots no tiene cámara.)
+- **Varios robots en un mundo de Webots**: cada robot abre su propia sala (su código sale en su pantalla) y se maneja con su propio `Robot("CODIGO")`. Solo el primero abre el WiFi legacy (TCP 5555); los demás siguen solo con su sala.
+
 Guía para estudiantes (navegador, Colab con EV3 real y con Webots): [docs/guia-estudiantes.md](docs/guia-estudiantes.md).
 
 Instalar: `pip install git+https://github.com/davinsony/ev3-webrtc.git`
