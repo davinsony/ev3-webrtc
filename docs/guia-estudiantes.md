@@ -2,7 +2,7 @@
 
 Un EV3 (el real o el simulado en Webots) abre una **sala** con un código de 6 caracteres (por ejemplo `KM7R2P`). Quien conoce el código puede
 pilotarlo: desde la página de EV3 Web (pestaña *Remoto*), o desde Python con `Robot("KM7R2P")`, por ejemplo en Google Colab.
-**Solo un piloto a la vez**: si otro tiene el puesto, verás «El robot ya tiene otro piloto conectado».
+**Solo un piloto a la vez**: si otro tiene el puesto, verás «El robot ya tiene otro piloto conectado». Además puede haber hasta 8 **pasajeros**, que solo ven (ver más abajo).
 
 | Quiero… | El robot es… | Lo pilotas desde… |
 |---|---|---|
@@ -23,6 +23,14 @@ pilotarlo: desde la página de EV3 Web (pestaña *Remoto*), o desde Python con `
 ## C. Webots + Colab
 1. Igual que en A: Play y el código en la pantalla del ladrillo simulado.
 2. En Colab, ver «Código en Colab».
+
+## Pasajeros (solo ver) y video
+- **Pasajero**: entra a la misma sala sin quitarle el puesto al piloto. Ve el estado del robot (sensores, motores, pantalla) y, si el piloto lo
+  enciende, el video; no puede mandar órdenes. En la página: **Remoto → Entrar como pasajero (solo ver)**, o el enlace `#pasajero=CODIGO` que
+  muestra quien creó la sala. En Python: `Robot("KM7R2P", pasajero=True)` (`leer`, `dispositivos`, `posicion`… funcionan; `mover` da un error).
+- **Video apagado por defecto**: la página del robot pide permiso de cámara al crear la sala, pero no transmite nada hasta que el piloto pulsa
+  **Encender video** (barra sobre el video). Al irse el piloto vuelve a quedar apagado. Los pasajeros ven el video cuando el piloto lo enciende,
+  pero no pueden encenderlo.
 
 ## Código en Colab
 ```python

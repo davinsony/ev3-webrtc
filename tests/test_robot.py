@@ -220,3 +220,19 @@ def test_tomar_control_de_una_sala_ocupada(robot):
         assert not r.conectado
     finally:
         r2.cerrar()
+
+
+def test_robot_pasajero_solo_ve(robot):
+    r, ev3, sala = robot
+    p = Robot(sala.codigo, broker=sala.broker.url, servidores_ice=[], timeout=20, pasajero=True)
+    try:
+        assert p.es_pasajero and p.conectado
+        assert p.dispositivos() == {"touch": ["1"], "color": ["2"], "gyro": ["3"], "ultrasonic": ["4"], "motor_grande": ["A", "B"]}
+        assert p.leer("ultrasonic") == 0.42
+        with pytest.raises(ErrorRobot, match="pasajero"):
+            p.mover("A", 50)
+        assert ev3.ordenes == []
+        time.sleep(0.5)
+        assert r.conectado and r.pasajeros == 1 and p.pasajeros == 1     # el piloto sigue y los dos ven al pasajero
+    finally:
+        p.cerrar()

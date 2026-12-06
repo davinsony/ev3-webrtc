@@ -36,6 +36,9 @@ class Piloto:
         self.broker = broker
         self.servidores_ice = servidores_ice
         self._reemplazado = False   # otro piloto tomó el control: no se vuelve a pedir el puesto
+        self.rol = "piloto"        # «pasajero»: solo ve (el robot rechaza lo que mande)
+        self.video: dict | None = None      # último {activo, disponible} que informó el robot
+        self.pasajeros = 0                  # pasajeros que informa el robot
         self.tomar = False       # al saludar, pedir el control aunque otro piloto lo tenga
         self._senal: Senalizacion | None = None
         self._pc: RTCPeerConnection | None = None
@@ -84,7 +87,7 @@ class Piloto:
     async def _saludar(self) -> None:
         while True:
             if self.fase == "esperando" and self._senal and not self._reemplazado:
-                await self._senal.enviar({"tipo": "hola", "rol": "piloto", **({"tomar": True} if self.tomar else {})})
+                await self._senal.enviar({"tipo": "hola", "rol": self.rol, **({"tomar": True} if self.tomar and self.rol == "piloto" else {})})
             await asyncio.sleep(SALUDO_S)
 
     async def _latir(self) -> None:
@@ -104,7 +107,10 @@ class Piloto:
             elif tipo == "ocupado":
                 s = m.get("inactivoS")
                 extra = f" (sin dar órdenes hace {_duracion(s)})" if isinstance(s, (int, float)) and s >= 5 else ""
-                self._cambiar(mensaje=f"El robot ya tiene otro piloto conectado{extra}. Ciérralo, o entra con tomar_control=True.")
+                if m.get("motivo") == "pasajeros_llenos":
+                    self._cambiar(mensaje="La sala ya tiene el máximo de pasajeros.")
+                else:
+                    self._cambiar(mensaje=f"El robot ya tiene otro piloto conectado{extra}. Ciérralo, o entra con tomar_control=True.")
             elif tipo == "adios" and m.get("motivo") == "reemplazado":
                 # Puede llegar después de que el canal ya se cerró (el robot cierra el par justo tras avisar).
                 self._reemplazado = True
@@ -188,6 +194,10 @@ class Piloto:
                 validas = [x for x in lecturas if isinstance(x, dict) and isinstance(x.get("id"), str)
                            and isinstance(x.get("rol"), str)][:8]
                 self.celulares = (validas, time.monotonic())
+        elif t == "video":
+            self.video = {"activo": bool(m.get("activo")), "disponible": bool(m.get("disponible", m.get("activo")))}
+        elif t == "pasajeros":
+            self.pasajeros = int(m.get("n") or 0)
         elif t == "registro":
             if self.al_registro:
                 self.al_registro(f"[robot] {m.get('mensaje', '')}")
@@ -218,11 +228,17 @@ class Piloto:
         c.send(json.dumps(m, separators=(",", ":")))
         return True
 
+    def _solo_piloto(self) -> None:
+        if self.rol == "pasajero":
+            raise RuntimeError("Eres pasajero: solo puedes ver.")
+
     async def ejecutar(self, orden: dict) -> None:
+        self._solo_piloto()
         await self._pedir({"t": "orden", "orden": orden}, TIMEOUT_ORDEN_S, "El robot remoto no respondió a tiempo.")
 
     async def accion(self, accion: dict) -> None:
         """Cara, voz o linterna de los celulares del robot (src/celular/acciones.ts)."""
+        self._solo_piloto()
         await self._pedir({"t": "accion", "accion": accion}, TIMEOUT_ACCION_S,
                           "El robot no respondió a la acción (¿la página del robot está actualizada?).")
 
@@ -247,9 +263,10 @@ class Piloto:
 
     def usar_camara(self, modo: str) -> bool:
         """Pide al robot otra cámara: «trasera», «frontal» o «ambas»."""
-        return self._enviar_canal({"t": "camara", "frontal": modo == "frontal", "modo": modo})
+        return self.rol == "piloto" and self._enviar_canal({"t": "camara", "frontal": modo == "frontal", "modo": modo})
 
     async def foto(self, ancho: int = 640, timeout: float = 8.0) -> str:
+        self._solo_piloto()
         ident = self._id
         self._id += 1
         f = asyncio.get_running_loop().create_future()
@@ -274,6 +291,7 @@ class Piloto:
         self._robot = self._sdp_oferta = None
         self._ultimo = None
         self.celulares = None
+        self.video, self.pasajeros = None, 0
         for f in list(self._pendientes.values()) + [f for _, f in self._fotos.values()]:
             if not f.done():
                 f.set_exception(RuntimeError("Se perdió la conexión con el robot remoto."))

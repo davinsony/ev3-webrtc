@@ -115,3 +115,84 @@ async def test_segundo_piloto_tras_salir_el_primero(sala):
     p2 = await nuevo()
     await esperar(lambda: p2.fase == "conectado" and p2.estado() is not None)
     await p2.ejecutar({"op": "parar", "freno": True})
+
+
+async def test_pasajeros_solo_ven(sala):
+    anfitrion, fuente, nuevo = sala
+    piloto = await nuevo()
+    await esperar(lambda: piloto.fase == "conectado")
+    p1 = Piloto(anfitrion.broker, [])
+    p1.rol = "pasajero"
+    await p1.entrar(anfitrion.codigo)
+    try:
+        await esperar(lambda: p1.fase == "conectado" and p1.estado() is not None)
+        await esperar(lambda: piloto.pasajeros == 1 and p1.pasajeros == 1)
+        assert piloto.fase == "conectado" and anfitrion.fase == "conectado"      # no le quita el puesto al piloto
+        with pytest.raises(RuntimeError, match="pasajero"):
+            await p1.ejecutar({"op": "mover", "motores": ["B"], "velocidad": 50})
+        assert fuente.ordenes == []
+        await piloto.ejecutar({"op": "mover", "motores": ["B"], "velocidad": 50})   # el piloto sigue mandando
+        assert len(fuente.ordenes) == 1
+        assert piloto.video == {"activo": False, "disponible": False}
+    finally:
+        await p1.salir()
+    await esperar(lambda: piloto.pasajeros == 0)
+
+
+async def test_pasajero_se_suelta_sin_latidos(sala, monkeypatch):
+    import ev3_webrtc.anfitrion as a
+    monkeypatch.setattr(a, "LIBERAR_S", 1.5)
+    anfitrion, _, nuevo = sala
+    piloto = await nuevo()
+    await esperar(lambda: piloto.fase == "conectado")
+    p1 = Piloto(anfitrion.broker, [])
+    p1.rol = "pasajero"
+    await p1.entrar(anfitrion.codigo)
+    try:
+        await esperar(lambda: p1.fase == "conectado")
+        await esperar(lambda: piloto.pasajeros == 1)
+        for t in p1._tareas:         # el pasajero se «cuelga»: deja de latir
+            t.cancel()
+        await esperar(lambda: piloto.pasajeros == 0, 8)
+    finally:
+        await p1.salir()
+
+
+async def test_maximo_de_pasajeros(sala):
+    from ev3_webrtc.anfitrion import MAX_PASAJEROS
+    anfitrion, _, _ = sala
+    todos = []
+    try:
+        for _ in range(MAX_PASAJEROS):
+            p = Piloto(anfitrion.broker, [])
+            p.rol = "pasajero"
+            await p.entrar(anfitrion.codigo)
+            todos.append(p)
+            await esperar(lambda p=p: p.fase == "conectado")
+        extra = Piloto(anfitrion.broker, [])
+        extra.rol = "pasajero"
+        await extra.entrar(anfitrion.codigo)
+        todos.append(extra)
+        await esperar(lambda: "máximo de pasajeros" in extra.mensaje)
+        assert extra.fase != "conectado"
+    finally:
+        for p in todos:
+            await p.salir()
+
+
+async def test_pasajero_que_aun_conecta_no_se_suelta(sala):
+    """Regresión: con STUN/TURN el canal tarda varios segundos en abrir; no debe contarse como «sin latidos»."""
+    import types
+    from ev3_webrtc.anfitrion import _Pasajero
+    anfitrion, _, _ = sala
+
+    async def cerrar():
+        return None
+
+    fake = _Pasajero(pc=types.SimpleNamespace(close=cerrar, connectionState="new"), canal=types.SimpleNamespace(readyState="connecting"))
+    fake.ultimo -= 100                                  # lleva mucho sin «latir»... porque aún no abre
+    anfitrion._pasajeros["lento"] = fake
+    await asyncio.sleep(0.6)
+    assert "lento" in anfitrion._pasajeros
+    fake.creado -= 100                                  # pero si nunca abre, sí se suelta
+    await esperar(lambda: "lento" not in anfitrion._pasajeros, 5)

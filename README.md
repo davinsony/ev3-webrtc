@@ -24,6 +24,8 @@ r.leer("ultrasonic"); r.mover("motor_grande", 50); r.parar()
 
 Pendiente: TURN (coturn y/o servicio administrado + endpoint de credenciales) y probar Colab de extremo a extremo.
 
+Pasajeros: `Robot("ABC234", pasajero=True)` entra solo a ver (hasta 8 por sala; `Robot.pasajeros` dice cuántos hay).
+
 Guía para estudiantes (navegador, Colab con EV3 real y con Webots): [docs/guia-estudiantes.md](docs/guia-estudiantes.md).
 
 Instalar: `pip install git+https://github.com/davinsony/ev3-webrtc.git`

@@ -17,6 +17,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from aiortc import RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCSessionDescription
@@ -30,6 +31,9 @@ ESTADO_HZ = 10
 WATCHDOG_S = 1.0       # sin latidos: se paran los motores
 LIBERAR_S = 5.0        # sin latidos: se suelta al piloto (reconexiones que dejan pilotos zombis)
 TOPE_BUFER = 64 * 1024
+MAX_PASAJEROS = 8
+CONECTAR_PASAJERO_S = 30.0   # lo que puede tardar un pasajero en abrir su canal (reunir candidatos con STUN o TURN toma varios segundos)
+MENSAJE_PASAJERO = "Eres pasajero: solo puedes ver."
 OPS = {"mover", "mover_varios", "mover_grados", "mover_tiempo", "parar", "reiniciar",
        "modo", "tono", "volumen", "led", "pantalla", "conducir"}
 
@@ -45,6 +49,16 @@ class Fuente(Protocol):
 
     async def parar_todo(self) -> None:
         """Para todos los motores."""
+
+
+@dataclass
+class _Pasajero:
+    """Alguien que solo mira: recibe el estado, no manda órdenes ni ocupa el puesto de piloto."""
+    pc: RTCPeerConnection
+    canal: object
+    ultimo: float = field(default_factory=time.monotonic)
+    creado: float = field(default_factory=time.monotonic)
+    ice_antes: list = field(default_factory=list)
 
 
 class Anfitrion:
@@ -66,6 +80,7 @@ class Anfitrion:
         self._detenido = False
         self._tareas: list[asyncio.Task] = []
         self._ice_antes: list[dict] = []     # candidatos del piloto que llegan antes de su respuesta
+        self._pasajeros: dict[str, _Pasajero] = {}
         self._orden_senal = asyncio.Lock()  # los mensajes de señalización se atienden en el orden en que llegan
 
     # --- Ciclo de vida -------------------------------------------------------------
@@ -81,6 +96,11 @@ class Anfitrion:
         return self.codigo
 
     async def cerrar(self) -> None:
+        for ident in list(self._pasajeros):
+            if self._senal:
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(self._senal.enviar({"tipo": "adios"}, ident), 2)
+            await self._cerrar_pasajero(ident)
         if self._senal and self._piloto:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(self._senal.enviar({"tipo": "adios"}, self._piloto), 2)
@@ -117,7 +137,11 @@ class Anfitrion:
     async def _atender_senal(self, m: dict, de: str) -> None:
         try:
             tipo = m.get("tipo")
-            if tipo == "hola" and m.get("rol") == "piloto":
+            if tipo == "hola" and m.get("rol") == "pasajero":
+                await self._al_hola_pasajero(de)
+            elif de in self._pasajeros:
+                await self._senal_pasajero(m, de)
+            elif tipo == "hola" and m.get("rol") == "piloto":
                 await self._al_hola(de, bool(m.get("tomar")))
             elif de == self._piloto and self._pc is not None:
                 if tipo == "respuesta":
@@ -169,6 +193,8 @@ class Anfitrion:
         def _abierto() -> None:
             self._ultimo_latido = self._ultima_actividad = time.monotonic()
             self._detenido = False
+            self._enviar({"t": "video", "activo": False, "disponible": False})   # este anfitrión no tiene cámara
+            self._enviar({"t": "pasajeros", "n": len(self._pasajeros)})
             self._cambiar("conectado", "Piloto conectado.")
 
         @canal.on("close")
@@ -193,15 +219,100 @@ class Anfitrion:
         if self._pc is pc and self._senal:
             await self._senal.enviar({"tipo": "oferta", "sdp": pc.localDescription.sdp}, piloto)
 
-    async def _agregar_ice(self, c: dict) -> None:
+    async def _agregar_ice(self, c: dict, pc: RTCPeerConnection | None = None) -> None:
+        pc = pc or self._pc
         texto = c.get("candidate") or ""
-        if not texto or self._pc is None:
+        if not texto or pc is None:
             return
         cand = candidate_from_sdp(texto.split(":", 1)[1] if texto.startswith("candidate:") else texto)
         cand.sdpMid = c.get("sdpMid")
         cand.sdpMLineIndex = c.get("sdpMLineIndex")
         with contextlib.suppress(Exception):
-            await self._pc.addIceCandidate(cand)
+            await pc.addIceCandidate(cand)
+
+    # --- Pasajeros (solo ver) --------------------------------------------------------
+
+    async def _al_hola_pasajero(self, de: str) -> None:
+        p = self._pasajeros.get(de)
+        if p and p.pc.connectionState not in ("failed", "closed"):
+            if p.pc.localDescription and p.canal.readyState != "open":
+                await self._senal.enviar({"tipo": "oferta", "sdp": p.pc.localDescription.sdp}, de)
+            return
+        if p is None and len(self._pasajeros) >= MAX_PASAJEROS:
+            await self._senal.enviar({"tipo": "ocupado", "motivo": "pasajeros_llenos"}, de)
+            return
+        await self._crear_pasajero(de)
+
+    async def _crear_pasajero(self, ident: str) -> None:
+        await self._cerrar_pasajero(ident)
+        servidores = [RTCIceServer(urls=s["urls"], username=s.get("username"), credential=s.get("credential"))
+                      for s in self.servidores_ice]
+        pc = RTCPeerConnection(RTCConfiguration(iceServers=servidores))
+        canal = pc.createDataChannel("control", ordered=True)
+        pasajero = _Pasajero(pc=pc, canal=canal)
+        self._pasajeros[ident] = pasajero
+
+        @canal.on("open")
+        def _abierto() -> None:
+            pasajero.ultimo = time.monotonic()
+            canal.send(json.dumps({"t": "video", "activo": False, "disponible": False}))
+            self._anunciar_pasajeros()
+
+        @canal.on("close")
+        def _cerrado() -> None:
+            if self._pasajeros.get(ident) is pasajero:
+                self._tarea(self._cerrar_pasajero(ident))
+
+        @canal.on("message")
+        def _mensaje(datos) -> None:
+            pasajero.ultimo = time.monotonic()
+            try:
+                m = json.loads(datos)
+            except (TypeError, ValueError):
+                return
+            if m.get("t") in ("orden", "accion"):
+                canal.send(json.dumps({"t": "resultado", "id": m.get("id"), "ok": False, "error": MENSAJE_PASAJERO}))
+            elif m.get("t") == "foto":
+                canal.send(json.dumps({"t": "foto_error", "id": m.get("id"), "error": MENSAJE_PASAJERO}))
+
+        @pc.on("connectionstatechange")
+        async def _estado() -> None:
+            if self._pasajeros.get(ident) is pasajero and pc.connectionState == "failed":
+                await self._cerrar_pasajero(ident)
+
+        await pc.setLocalDescription(await pc.createOffer())
+        if self._pasajeros.get(ident) is pasajero and self._senal:
+            await self._senal.enviar({"tipo": "oferta", "sdp": pc.localDescription.sdp}, ident)
+
+    async def _senal_pasajero(self, m: dict, ident: str) -> None:
+        p = self._pasajeros.get(ident)
+        if p is None:
+            return
+        tipo = m.get("tipo")
+        if tipo == "respuesta":
+            await p.pc.setRemoteDescription(RTCSessionDescription(sdp=m["sdp"], type="answer"))
+            antes, p.ice_antes = p.ice_antes, []
+            for c in antes:
+                await self._agregar_ice(c, p.pc)
+        elif tipo == "ice":
+            if p.pc.remoteDescription is None:
+                p.ice_antes.append(m.get("candidato") or {})
+            else:
+                await self._agregar_ice(m.get("candidato") or {}, p.pc)
+        elif tipo == "adios":
+            await self._cerrar_pasajero(ident)
+
+    async def _cerrar_pasajero(self, ident: str) -> None:
+        p = self._pasajeros.pop(ident, None)
+        if p is None:
+            return
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(p.pc.close(), 3)
+        self._anunciar_pasajeros()
+
+    def _anunciar_pasajeros(self) -> None:
+        self._difundir({"t": "pasajeros", "n": len(self._pasajeros)})
+        self._cambiar()
 
     # --- Canal ---------------------------------------------------------------------
 
@@ -232,17 +343,33 @@ class Anfitrion:
 
     async def _enviar_estados(self) -> None:
         while True:
-            c = self._canal
-            if c is not None and c.readyState == "open" and c.bufferedAmount < TOPE_BUFER:
-                try:
-                    self._enviar({"t": "estado", "estado": self.fuente.estado()})
-                except Exception as exc:  # noqa: BLE001
-                    log.warning("No se pudo leer el estado: %s", exc)
+            try:
+                self._difundir({"t": "estado", "estado": self.fuente.estado()}, limite=True)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("No se pudo leer el estado: %s", exc)
             await asyncio.sleep(1 / ESTADO_HZ)
+
+    def _difundir(self, m: dict, limite: bool = False) -> None:
+        """Manda un mensaje al piloto y a los pasajeros (con `limite`, solo a los canales que no están atascados)."""
+        canales = [self._canal] + [p.canal for p in self._pasajeros.values()]
+        if not any(c is not None and c.readyState == "open" for c in canales):
+            return
+        texto = json.dumps(m, separators=(",", ":"))
+        for c in canales:
+            if c is not None and c.readyState == "open" and (not limite or c.bufferedAmount < TOPE_BUFER):
+                c.send(texto)
 
     async def _vigilar(self) -> None:
         while True:
             await asyncio.sleep(0.1)
+            ahora = time.monotonic()
+            for ident, p in list(self._pasajeros.items()):
+                if p.canal.readyState == "open":
+                    sin_latidos = ahora - p.ultimo > LIBERAR_S
+                else:        # aún conectando: se le da tiempo; solo se suelta si nunca llega a abrir
+                    sin_latidos = ahora - p.creado > CONECTAR_PASAJERO_S
+                if sin_latidos:
+                    await self._cerrar_pasajero(ident)
             if self.fase != "conectado":
                 continue
             sin = time.monotonic() - self._ultimo_latido

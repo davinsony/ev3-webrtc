@@ -37,3 +37,23 @@ async def test_piloto_ts_con_anfitrion_python():
     finally:
         await anfitrion.cerrar()
         await broker.detener()
+
+
+async def test_pasajero_ts_con_anfitrion_python():
+    """Un pasajero de la página recibe el estado, su orden se rechaza y el anfitrión Python no la ejecuta."""
+    broker = BrokerFalso()
+    await broker.iniciar()
+    fuente = FuenteFalsa()
+    anfitrion = Anfitrion(fuente, broker=broker.url, servidores_ice=[])
+    codigo = await anfitrion.abrir()
+    try:
+        proc = await asyncio.create_subprocess_shell(
+            f'npx tsx tests/e2e/piloto-simulado.ts {codigo} {broker.url} pasajero', cwd=WEB,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        salida, _ = await asyncio.wait_for(proc.communicate(), 60)
+        texto = salida.decode(errors="replace")
+        assert "ESTADO FALSO" in texto and "ORDEN error: Eres pasajero" in texto and "FIN" in texto, texto
+        assert fuente.ordenes == []
+    finally:
+        await anfitrion.cerrar()
+        await broker.detener()

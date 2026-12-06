@@ -66,7 +66,8 @@ class Robot:
     """Controla un EV3 (real o simulado) por una sala WebRTC. Ver el módulo para el uso."""
 
     def __init__(self, sala: str, broker: str | None = None, servidores_ice: list[dict] | None = None,
-                 timeout: float = 30.0, turn: str | None = None, tomar_control: bool = False):
+                 timeout: float = 30.0, turn: str | None = None, tomar_control: bool = False,
+                 pasajero: bool = False):
         """`sala`: el código (o el enlace de «Pilotear»). `turn`: dirección del servicio de credenciales TURN (hace falta en redes
         que bloquean WebRTC directo, como la de la universidad; también la toma de la variable EV3_TURN o del enlace)."""
         codigo, broker_enlace = leer_enlace(sala)
@@ -88,6 +89,7 @@ class Robot:
         self._hilo.start()
         self._piloto = Piloto(broker or broker_enlace or BROKERS_PUBLICOS[0], servidores_ice)
         self._piloto.tomar = tomar_control
+        self._piloto.rol = "pasajero" if pasajero else "piloto"
         try:
             self._ejecutar(self._piloto.entrar(codigo), 15)
             self._esperar_robot(timeout)
@@ -268,7 +270,19 @@ class Robot:
 
     # --- Órdenes --------------------------------------------------------------------------
 
+    @property
+    def es_pasajero(self) -> bool:
+        """`True` si entraste como pasajero: puedes leer sensores y ver el estado, pero no mover nada."""
+        return self._piloto.rol == "pasajero"
+
+    @property
+    def pasajeros(self) -> int:
+        """Cuántos pasajeros (solo ver) hay en la sala, según el robot."""
+        return self._piloto.pasajeros
+
     def _orden(self, orden: dict) -> None:
+        if self.es_pasajero:
+            raise ErrorRobot("Eres pasajero: solo puedes ver. Entra sin pasajero=True para mover el robot.")
         self._estado()
         self._ejecutar(self._piloto.ejecutar(orden), 10)
 
