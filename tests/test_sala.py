@@ -88,3 +88,14 @@ async def test_watchdog_para_y_libera(sala, monkeypatch):
     antes = fuente.paradas
     await esperar(lambda: fuente.paradas > antes, 5)
     await esperar(lambda: anfitrion.fase == "esperando", 8)
+
+
+async def test_segundo_piloto_tras_salir_el_primero(sala):
+    anfitrion, fuente, nuevo = sala
+    p1 = await nuevo()
+    await esperar(lambda: p1.fase == "conectado" and p1.estado() is not None)
+    await p1.salir()
+    await esperar(lambda: anfitrion.fase == "esperando")
+    p2 = await nuevo()
+    await esperar(lambda: p2.fase == "conectado" and p2.estado() is not None)
+    await p2.ejecutar({"op": "parar", "freno": True})

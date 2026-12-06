@@ -64,6 +64,7 @@ class Anfitrion:
         self._ultimo_latido = 0.0
         self._detenido = False
         self._tareas: list[asyncio.Task] = []
+        self._ice_antes: list[dict] = []     # candidatos del piloto que llegan antes de su respuesta
         self._orden_senal = asyncio.Lock()  # los mensajes de señalización se atienden en el orden en que llegan
 
     # --- Ciclo de vida -------------------------------------------------------------
@@ -120,8 +121,14 @@ class Anfitrion:
             elif de == self._piloto and self._pc is not None:
                 if tipo == "respuesta":
                     await self._pc.setRemoteDescription(RTCSessionDescription(sdp=m["sdp"], type="answer"))
+                    antes, self._ice_antes = self._ice_antes, []
+                    for c in antes:
+                        await self._agregar_ice(c)
                 elif tipo == "ice":
-                    await self._agregar_ice(m.get("candidato") or {})
+                    if self._pc.remoteDescription is None:
+                        self._ice_antes.append(m.get("candidato") or {})
+                    else:
+                        await self._agregar_ice(m.get("candidato") or {})
                 elif tipo == "adios":
                     await self._cerrar_par("El piloto salió.")
         except Exception as exc:  # noqa: BLE001
@@ -143,6 +150,7 @@ class Anfitrion:
     async def _crear_conexion(self, piloto: str) -> None:
         await self._cerrar_par()
         self._piloto = piloto
+        self._ice_antes = []
         servidores = [RTCIceServer(urls=s["urls"], username=s.get("username"), credential=s.get("credential"))
                       for s in self.servidores_ice]
         pc = RTCPeerConnection(RTCConfiguration(iceServers=servidores))
