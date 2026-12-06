@@ -62,6 +62,7 @@ class Anfitrion:
         self._canal = None
         self._piloto: str | None = None
         self._ultimo_latido = 0.0
+        self._ultima_actividad = 0.0         # última orden (o conexión) del piloto actual
         self._detenido = False
         self._tareas: list[asyncio.Task] = []
         self._ice_antes: list[dict] = []     # candidatos del piloto que llegan antes de su respuesta
@@ -117,7 +118,7 @@ class Anfitrion:
         try:
             tipo = m.get("tipo")
             if tipo == "hola" and m.get("rol") == "piloto":
-                await self._al_hola(de)
+                await self._al_hola(de, bool(m.get("tomar")))
             elif de == self._piloto and self._pc is not None:
                 if tipo == "respuesta":
                     await self._pc.setRemoteDescription(RTCSessionDescription(sdp=m["sdp"], type="answer"))
@@ -135,10 +136,15 @@ class Anfitrion:
             log.warning("Error de señalización: %s", exc)
             await self._cerrar_par(f"Error al negociar la conexión: {exc}")
 
-    async def _al_hola(self, de: str) -> None:
+    async def _al_hola(self, de: str, tomar: bool = False) -> None:
         if self._piloto and self._piloto != de and self.fase == "conectado":
-            await self._senal.enviar({"tipo": "ocupado"}, de)
-            return
+            if not tomar:
+                inactivo = round(time.monotonic() - self._ultima_actividad)
+                await self._senal.enviar({"tipo": "ocupado", "inactivoS": inactivo}, de)
+                return
+            # El nuevo piloto pidió explícitamente el control (p. ej. una pestaña olvidada tiene el puesto).
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(self._senal.enviar({"tipo": "adios", "motivo": "reemplazado"}, self._piloto), 2)
         pc = self._pc
         if self._piloto == de and pc and pc.connectionState not in ("failed", "closed"):
             # El piloto repite el saludo mientras espera: no se reinicia, se reenvía la oferta.
@@ -161,7 +167,7 @@ class Anfitrion:
 
         @canal.on("open")
         def _abierto() -> None:
-            self._ultimo_latido = time.monotonic()
+            self._ultimo_latido = self._ultima_actividad = time.monotonic()
             self._detenido = False
             self._cambiar("conectado", "Piloto conectado.")
 
@@ -209,7 +215,7 @@ class Anfitrion:
             self._ultimo_latido = time.monotonic()
             self._detenido = False
         elif t == "orden":
-            self._ultimo_latido = time.monotonic()
+            self._ultimo_latido = self._ultima_actividad = time.monotonic()
             orden = m.get("orden")
             try:
                 if not isinstance(orden, dict) or orden.get("op") not in OPS:

@@ -24,6 +24,8 @@ r.leer("ultrasonic"); r.mover("motor_grande", 50); r.parar()
 
 Pendiente: TURN (coturn y/o servicio administrado + endpoint de credenciales) y probar Colab de extremo a extremo.
 
+Guía para estudiantes (navegador, Colab con EV3 real y con Webots): [docs/guia-estudiantes.md](docs/guia-estudiantes.md).
+
 Instalar: `pip install git+https://github.com/davinsony/ev3-webrtc.git`
 
 ## Pruebas

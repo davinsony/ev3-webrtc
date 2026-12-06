@@ -27,10 +27,16 @@ TIMEOUT_ORDEN_S = 3.0
 TIMEOUT_ACCION_S = 5.0
 
 
+def _duracion(s: float) -> str:
+    return f"{int(s)} s" if s < 90 else f"{round(s / 60)} min"
+
+
 class Piloto:
     def __init__(self, broker: str, servidores_ice: list[dict]):
         self.broker = broker
         self.servidores_ice = servidores_ice
+        self._reemplazado = False   # otro piloto tomó el control: no se vuelve a pedir el puesto
+        self.tomar = False       # al saludar, pedir el control aunque otro piloto lo tenga
         self._senal: Senalizacion | None = None
         self._pc: RTCPeerConnection | None = None
         self._canal = None
@@ -62,6 +68,7 @@ class Piloto:
 
     async def entrar(self, codigo: str) -> None:
         await self.salir()
+        self._reemplazado = False
         self._senal = Senalizacion(self.broker)
         self._senal.al_mensaje = lambda m, de: self._tarea(self._al_senal(m, de))
         self._senal.al_cerrar = lambda m: self._cambiar(mensaje=m)
@@ -76,8 +83,8 @@ class Piloto:
 
     async def _saludar(self) -> None:
         while True:
-            if self.fase == "esperando" and self._senal:
-                await self._senal.enviar({"tipo": "hola", "rol": "piloto"})
+            if self.fase == "esperando" and self._senal and not self._reemplazado:
+                await self._senal.enviar({"tipo": "hola", "rol": "piloto", **({"tomar": True} if self.tomar else {})})
             await asyncio.sleep(SALUDO_S)
 
     async def _latir(self) -> None:
@@ -95,7 +102,14 @@ class Piloto:
             elif tipo == "ice" and de == self._robot and self._pc:
                 await self._agregar_ice(m.get("candidato") or {})
             elif tipo == "ocupado":
-                self._cambiar(mensaje="El robot ya tiene otro piloto conectado.")
+                s = m.get("inactivoS")
+                extra = f" (sin dar órdenes hace {_duracion(s)})" if isinstance(s, (int, float)) and s >= 5 else ""
+                self._cambiar(mensaje=f"El robot ya tiene otro piloto conectado{extra}. Ciérralo, o entra con tomar_control=True.")
+            elif tipo == "adios" and m.get("motivo") == "reemplazado":
+                # Puede llegar después de que el canal ya se cerró (el robot cierra el par justo tras avisar).
+                self._reemplazado = True
+                await self._cerrar_par("Otro piloto tomó el control.")
+                self._cambiar("esperando", "Otro piloto tomó el control.")
             elif tipo == "adios" and de == self._robot:
                 await self._cerrar_par("El robot salió de la sala.")
         except Exception as exc:  # noqa: BLE001
@@ -270,6 +284,8 @@ class Piloto:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(pc.close(), 3)
         if habia and self._senal:
+            if self._reemplazado:     # el aviso de «reemplazado» no debe pisarlo el cierre del canal, que llega después
+                motivo = "Otro piloto tomó el control."
             self._cambiar("esperando", motivo or "Buscando el robot…")
 
     async def salir(self) -> None:

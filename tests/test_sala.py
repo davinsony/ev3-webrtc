@@ -74,6 +74,22 @@ async def test_segundo_piloto_ocupado(sala):
     p2 = await nuevo()
     await esperar(lambda: "otro piloto" in p2.mensaje)
     assert p2.fase != "conectado" and anfitrion.fase == "conectado"
+    assert "tomar_control" in p2.mensaje
+
+
+async def test_tomar_el_control(sala):
+    anfitrion, fuente, nuevo = sala
+    p1 = await nuevo()
+    await esperar(lambda: p1.fase == "conectado")
+    p2 = Piloto(anfitrion.broker, [])
+    p2.tomar = True
+    await p2.entrar(anfitrion.codigo)
+    try:
+        await esperar(lambda: p2.fase == "conectado" and p2.estado() is not None)
+        await esperar(lambda: "tomó el control" in p1.mensaje, 5)
+        assert p1.fase != "conectado" and fuente.paradas >= 1
+    finally:
+        await p2.salir()
 
 
 async def test_watchdog_para_y_libera(sala, monkeypatch):

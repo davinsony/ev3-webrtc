@@ -29,6 +29,7 @@ class EV3Falso:
             p[m] = {"id": 7, "tipo": "motor_grande", "modo": "posicion", "valor": 0, "familia": "motor", "ocupado": False,
                     "velocidad": 0}
         self.puertos = p
+        self.pausa = False
         self.ordenes = []
         self.botones = {b: False for b in ("arriba", "abajo", "izquierda", "derecha", "centro", "atras")}
         self.cerrojo = threading.Lock()
@@ -37,7 +38,7 @@ class EV3Falso:
         with self.cerrojo:
             import copy
             return {"conexion": "conectado", "transporte": "falso", "nombre": "FALSO", "firmware": "1", "latenciaMs": 1, "hz": 10,
-                    "led": {"color": "verde", "efecto": "fijo"}, "pantalla": [], "puertos": copy.deepcopy(self.puertos),
+                    "led": {"color": "verde", "efecto": "fijo"}, "pantalla": [], "pausa": self.pausa, "puertos": copy.deepcopy(self.puertos),
                     "botones": dict(self.botones), "bateria": {"voltaje": 7.9, "corriente": 0.1, "porcentaje": 80}}
 
     async def ejecutar(self, orden):
@@ -184,3 +185,38 @@ def test_sala_invalida_y_robot_ocupado(robot):
         Robot("hola")
     with pytest.raises(ErrorRobot, match="otro piloto"):
         Robot(sala.codigo, broker=sala.broker.url, servidores_ice=[], timeout=6)
+
+
+def test_pausa_de_la_simulacion(robot):
+    r, ev3, _ = robot
+    assert r.en_pausa is False
+    ev3.pausa = True
+    time.sleep(0.4)
+    assert r.en_pausa is True
+    ev3.pausa = False
+    time.sleep(0.4)
+    assert r.en_pausa is False
+
+
+def test_esperar_motores_avisa_si_esta_en_pausa(robot):
+    import warnings
+    r, ev3, _ = robot
+    ev3.puertos["A"]["ocupado"] = True
+    ev3.pausa = True
+    time.sleep(0.4)
+    with warnings.catch_warnings(record=True) as avisos:
+        warnings.simplefilter("always")
+        with pytest.raises(ErrorRobot, match="a tiempo"):
+            r.esperar_motores("A", timeout=0.6)
+    assert any("en pausa" in str(a.message) for a in avisos)
+
+
+def test_tomar_control_de_una_sala_ocupada(robot):
+    r, ev3, sala = robot
+    r2 = Robot(sala.codigo, broker=sala.broker.url, servidores_ice=[], timeout=20, tomar_control=True)
+    try:
+        assert r2.conectado and r2.dispositivos()
+        time.sleep(0.5)
+        assert not r.conectado
+    finally:
+        r2.cerrar()

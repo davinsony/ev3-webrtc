@@ -25,12 +25,13 @@ import asyncio
 import os
 import threading
 import time
+import warnings
 from collections.abc import Coroutine
 from typing import Any
 
 from .piloto import Piloto
 from .senalizacion import BROKERS_PUBLICOS, codigo_valido, leer_enlace, leer_turn
-from .turn import STUN_POR_DEFECTO, pedir_servidores_ice
+from .turn import STUN_POR_DEFECTO, para_python, pedir_servidores_ice
 
 PUERTOS_SENSOR = ("1", "2", "3", "4")
 PUERTOS_MOTOR = ("A", "B", "C", "D")
@@ -65,7 +66,7 @@ class Robot:
     """Controla un EV3 (real o simulado) por una sala WebRTC. Ver el módulo para el uso."""
 
     def __init__(self, sala: str, broker: str | None = None, servidores_ice: list[dict] | None = None,
-                 timeout: float = 30.0, turn: str | None = None):
+                 timeout: float = 30.0, turn: str | None = None, tomar_control: bool = False):
         """`sala`: el código (o el enlace de «Pilotear»). `turn`: dirección del servicio de credenciales TURN (hace falta en redes
         que bloquean WebRTC directo, como la de la universidad; también la toma de la variable EV3_TURN o del enlace)."""
         codigo, broker_enlace = leer_enlace(sala)
@@ -74,7 +75,7 @@ class Robot:
             servidores_ice = list(STUN_POR_DEFECTO)
             if turn:
                 try:
-                    servidores_ice += pedir_servidores_ice(turn)
+                    servidores_ice = para_python(servidores_ice + pedir_servidores_ice(turn))
                 except ConnectionError as exc:
                     raise ErrorRobot(str(exc)) from None
         if not codigo_valido(codigo):
@@ -86,6 +87,7 @@ class Robot:
         self._hilo = threading.Thread(target=self._correr, daemon=True, name="ev3-webrtc")
         self._hilo.start()
         self._piloto = Piloto(broker or broker_enlace or BROKERS_PUBLICOS[0], servidores_ice)
+        self._piloto.tomar = tomar_control
         try:
             self._ejecutar(self._piloto.entrar(codigo), 15)
             self._esperar_robot(timeout)
@@ -399,14 +401,26 @@ class Robot:
         ahora = time.monotonic()
         return any(bool(puertos[p].get("ocupado")) or ahora < self._recien.get(p, 0.0) for p in objetivo)
 
+    @property
+    def en_pausa(self) -> bool:
+        """`True` si el robot es una simulación (Webots) y está en pausa: los motores no se mueven."""
+        try:
+            return bool(self._estado().get("pausa"))
+        except ErrorRobot:
+            return False
+
     def esperar_motores(self, motor: str | list[str] | None = None, puerto: str | int | None = None,
                         indice: int | None = None, timeout: float | None = None) -> None:
         """Espera a que termine el movimiento. Si interrumpes la celda, los motores se detienen."""
         objetivo = None if motor is None else (motor if isinstance(motor, list) and all(m in PUERTOS for m in motor)
                                                else self._motores(motor, puerto, indice))
         limite = None if timeout is None else time.monotonic() + timeout
+        avisado = False
         try:
             while self.ocupado(objetivo):
+                if not avisado and self.en_pausa:
+                    avisado = True
+                    warnings.warn("La simulación de Webots está en pausa: el movimiento seguirá cuando la reanudes.", stacklevel=2)
                 if limite is not None and time.monotonic() > limite:
                     raise ErrorRobot("El motor no terminó su movimiento a tiempo.")
                 time.sleep(0.05)

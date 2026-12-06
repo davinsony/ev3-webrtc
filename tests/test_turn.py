@@ -53,3 +53,13 @@ def test_robot_pide_turn_antes_de_entrar(servicio):
     with pytest.raises(ErrorRobot, match="HTTP 404"):
         Robot("ABC234", turn=servicio + "/otra")
     assert STUN_POR_DEFECTO[0]["urls"].startswith("stun:")
+
+
+def test_para_python_elige_turns_443_y_quita_stun():
+    from ev3_webrtc.turn import para_python
+    todos = [{"urls": ["stun:stun.cloudflare.com:3478"]},
+             {"urls": ["turn:t.x:3478?transport=udp", "turn:t.x:3478?transport=tcp", "turns:t.x:5349?transport=tcp",
+                       "turn:t.x:443?transport=udp", "turns:t.x:443?transport=tcp"], "username": "u", "credential": "c"}]
+    assert para_python([STUN_POR_DEFECTO[0]] + todos) == [{"urls": ["turns:t.x:443?transport=tcp"], "username": "u", "credential": "c"}]
+    sin_turn = [STUN_POR_DEFECTO[0]]
+    assert para_python(sin_turn) == sin_turn
